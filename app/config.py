@@ -8,6 +8,8 @@ class Settings(BaseSettings):
     redis_url: str
     ewity_signing_secret: str
     telegram_bot_token: str
+    telegram_bot_username: str  # for deep links: https://t.me/<username>?start=<token>
+    telegram_webhook_secret: str  # verifies X-Telegram-Bot-Api-Secret-Token on incoming updates
 
     # Confirmed via https://ewity-api.readme.io/docs/building-apps —
     # apps-v1 is the API surface for installed apps acting on behalf of a

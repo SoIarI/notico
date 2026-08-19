@@ -81,13 +81,24 @@ async def _authenticated_merchant(request: Request, x_ewity_signature: str, x_ew
 async def get_app_ui(
     request: Request,
     page: str = "home",
-    tab: str = "overview",
+    tab: str | None = None,
     x_ewity_signature: str = Header(default=""),
     x_ewity_context: str = Header(default=""),
 ):
     pool, merchant = await _authenticated_merchant(request, x_ewity_signature, x_ewity_context)
 
-    if tab == "overview":
+    # No `tab` param = the initial page fetch. Ewity wants ONLY the tabs
+    # list here (no components) and immediately follows up with a separate
+    # request for the first tab's content — confirmed against
+    # https://ewity-api.readme.io/docs/app-ui.
+    if tab is None:
+        async with pool.acquire() as conn:
+            onboarded = await _is_onboarded(conn, merchant["id"])
+        return {"version": 1, "title": "Notico", "tabs": _tabs(onboarded)}
+
+    if tab == "get_started":
+        components = await _get_started_tab(pool, merchant)
+    elif tab == "overview":
         components = _overview_tab(merchant)
     elif tab == "rules":
         components = await _rules_tab(pool, merchant)
@@ -168,6 +179,114 @@ async def post_app_ui(
             return {"toast": {"tone": "success", "message": "Recipient saved"}, "refresh": True, "close_modal": True}
 
     return {"toast": {"tone": "warning", "message": f"'{action_id}' isn't wired up yet"}}
+
+
+def _tabs(onboarded: bool) -> list[dict]:
+    get_started = {"key": "get_started", "label": "Get Started"}
+    rest = [
+        {"key": "overview", "label": "Overview"},
+        {"key": "rules", "label": "Rules"},
+        {"key": "recipients", "label": "Recipients"},
+        {"key": "billing", "label": "Billing"},
+    ]
+    # First tab in the list is what Ewity shows immediately on open — lead
+    # with the wizard for a brand-new merchant, but don't force an already-
+    # onboarded one to land there on every single visit.
+    if onboarded:
+        return [rest[0], get_started, *rest[1:]]
+    return [get_started, *rest]
+
+
+async def _is_onboarded(conn, merchant_id) -> bool:
+    has_recipient = await conn.fetchval("select exists(select 1 from recipients where merchant_id = $1)", merchant_id)
+    has_enabled_rule = await conn.fetchval(
+        "select exists(select 1 from notification_rules where merchant_id = $1 and enabled = true)", merchant_id
+    )
+    return bool(has_recipient and has_enabled_rule)
+
+
+async def _get_started_tab(pool, merchant) -> list[dict]:
+    """Section 7's onboarding flow, minus the parts that aren't functional
+    yet: no WhatsApp opt-in step (Phase 1 — the adapter isn't live), no
+    billing step (no-op under StubBillingProvider, nothing to configure).
+    What's left — add a recipient, link Telegram, enable a rule — is real,
+    working functionality, just presented as a sequence.
+    """
+    async with pool.acquire() as conn:
+        recipients = await recipients_repo.list_by_merchant(conn, merchant["id"])
+        has_enabled_rule = await conn.fetchval(
+            "select exists(select 1 from notification_rules where merchant_id = $1 and enabled = true)",
+            merchant["id"],
+        )
+        unlinked = [r for r in recipients if not r.telegram_chat_id]
+        link_tokens = {r.id: await recipients_repo.ensure_telegram_link_token(conn, r.id) for r in unlinked}
+
+    components = [{"type": "HeaderView", "title": "Get started", "subtitle": "Three steps to your first Notico alert."}]
+
+    if not recipients:
+        components.append(
+            {
+                "type": "Banner",
+                "tone": "info",
+                "title": "Step 1: Add a recipient",
+                "message": "Add the owner or manager who should get alerts.",
+            }
+        )
+        components.append(
+            {
+                "type": "HeaderView",
+                "title": "No recipients yet",
+                "actions": [{"type": "app_action", "action_id": "recipient_add", "label": "Add recipient"}],
+            }
+        )
+        return components
+
+    if unlinked:
+        components.append(
+            {
+                "type": "Banner",
+                "tone": "warning",
+                "title": "Step 2: Link Telegram",
+                "message": "Tap the button for each recipient below to connect their Telegram chat — no chat ID to type in.",
+            }
+        )
+        for r in unlinked:
+            components.append(
+                {
+                    "type": "HeaderView",
+                    "title": r.name,
+                    "subtitle": f"{r.role.capitalize()} — not linked yet",
+                    "actions": [
+                        {
+                            "type": "open_url",
+                            "url": f"https://t.me/{settings.telegram_bot_username}?start={link_tokens[r.id]}",
+                            "label": "Link Telegram",
+                        }
+                    ],
+                }
+            )
+        return components
+
+    if not has_enabled_rule:
+        components.append(
+            {
+                "type": "Banner",
+                "tone": "warning",
+                "title": "Step 3: Enable a rule",
+                "message": "Open the Rules tab and turn on at least one alert (e.g. Large sale) to start receiving notifications.",
+            }
+        )
+        return components
+
+    components.append(
+        {
+            "type": "Banner",
+            "tone": "success",
+            "title": "You're all set",
+            "message": "Notico is sending alerts. Visit Rules or Recipients any time to adjust who gets notified.",
+        }
+    )
+    return components
 
 
 def _overview_tab(merchant) -> list[dict]:

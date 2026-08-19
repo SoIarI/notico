@@ -1,3 +1,4 @@
+import secrets
 from dataclasses import dataclass
 
 import asyncpg
@@ -21,6 +22,42 @@ async def list_by_merchant(conn: asyncpg.Connection, merchant_id: str) -> list[R
         merchant_id,
     )
     return [Recipient(**row) for row in rows]
+
+
+async def ensure_telegram_link_token(conn: asyncpg.Connection, recipient_id: str) -> str:
+    """Idempotent: reuses an existing token, only generates one if missing.
+    Hex-only and 32 chars — Telegram's /start deep-link payload only
+    allows [A-Za-z0-9_], max 64 chars.
+    """
+    existing = await conn.fetchval(
+        "select telegram_link_token from recipients where id = $1", recipient_id
+    )
+    if existing:
+        return existing
+
+    token = secrets.token_hex(16)
+    await conn.execute(
+        "update recipients set telegram_link_token = $2 where id = $1", recipient_id, token
+    )
+    return token
+
+
+async def link_telegram_by_token(conn: asyncpg.Connection, token: str, chat_id: str) -> Recipient | None:
+    """Resolves a /start <token> deep-link click back to a recipient and
+    captures their chat_id. One-time use — clears the token on success so
+    it can't be replayed against a different chat.
+    """
+    row = await conn.fetchrow(
+        """
+        update recipients
+        set telegram_chat_id = $2, telegram_link_token = null
+        where telegram_link_token = $1
+        returning id, name, role, telegram_chat_id, whatsapp_number, viber_id, active
+        """,
+        token,
+        chat_id,
+    )
+    return Recipient(**row) if row else None
 
 
 async def create(

@@ -67,6 +67,52 @@ scaffolding Phase 0.
       from this UI yet, even though the data model supports them). No
       guided onboarding wizard — that was explicitly deferred (see below).
 
+## Onboarding wizard (Section 7)
+
+- [x] **Get Started tab** (`app/app_ui/routes.py::_get_started_tab`) — a
+      dynamic, state-driven sequence: add a recipient → link Telegram →
+      enable a rule → done. It's the first tab a new merchant sees
+      (`_tabs()` reorders based on `_is_onboarded()`) but doesn't hijack
+      the landing tab for merchants who've already set up.
+- [x] **Telegram deep-link chat_id auto-capture** — the actual functional
+      gap this was blocking. `recipients.telegram_link_token` (migration
+      0004) + `POST /webhooks/telegram` (`app/webhooks/telegram.py`, new
+      receiver, Telegram's own secret-header auth — not Ewity's HMAC
+      scheme). A recipient without a chat_id gets a one-time hex token;
+      clicking `https://t.me/<bot>?start=<token>` sends a `/start` update
+      to the bot's webhook, which resolves the token back to the recipient
+      and captures `chat_id` — no more manual numeric-ID entry. Verified
+      against a real Postgres instance: token idempotency across repeated
+      tab renders, correct recipient resolution, one-time-use (replay
+      rejected), and bogus-token handling all pass.
+- [x] **Found and fixed a real protocol bug while building this**: the App
+      UI's initial page fetch (no `tab` param) was never distinguished
+      from a tab-content fetch — `GET /app_ui` always defaulted to
+      rendering "overview" content instead of returning the `{"version":1,
+      "tabs":[...]}` document Ewity's docs confirm it expects first. Since
+      Ewity discovers tabs from that document ("tabs are definitions
+      only... Ewity fetches the active tab immediately"), the app's tabs
+      may never have appeared in the real UI shell at all. Fixed
+      (`tab: str | None = None`), so this was worth catching now rather
+      than at first real integration.
+- One-time setup step, not code: registering the Telegram webhook URL via
+  `setWebhook` — documented in `README.md`, not automated (parallel to the
+  Ewity portal registration step).
+
+**Explicitly excluded from this pass** (not silently missing — deliberate,
+consistent with earlier scope decisions):
+- No WhatsApp opt-in step — the adapter isn't functional yet (Phase 1),
+  so there's nothing to opt into.
+- No billing setup step — no-op under `StubBillingProvider`, nothing to
+  configure.
+- Rule/recipient CRUD forms (Recipients/Rules tabs) don't get an
+  equivalent "link Telegram" button — `Table.row_action` is confirmed
+  `app_action`-only, and an action response has no way to open a URL for
+  the user (no redirect field in the response schema); only a
+  component's own `actions` array (`HeaderView`, confirmed) can render an
+  `open_url` button. That's why the deep-link buttons live only in Get
+  Started, not in the Recipients table.
+
 ## Scaffolded, not functional (by design)
 
 - [x] **WhatsApp / Viber adapters** — `app/channels/whatsapp.py`,
@@ -89,10 +135,6 @@ scaffolding Phase 0.
       decision, not yet needed until Phase 1.
 - [ ] Payment rail (BML vs. foreign Stripe entity) + metered vs. flat overage
       billing — needed before Phase 1, not v1.
-- [ ] **Onboarding wizard** (Section 7) — deliberately deferred by decision.
-      Rules/recipients are functional via raw Form-based CRUD, but there's
-      no guided flow and no Telegram deep-link chat_id auto-capture — a
-      recipient's `telegram_chat_id` must be entered manually for now.
 - [ ] Multi-recipient/multi-channel rules — supported by the data model
       (`rule_recipients` is many-to-many) but not reachable from the App UI;
       would need either a richer field type or a move to `IframeView`

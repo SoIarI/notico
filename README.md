@@ -19,7 +19,8 @@ Redis. Swap this for the real deployment URL once one exists.
 
 ```
 app/
-  webhooks/     receiver.py (POST /webhooks/ewity), signature.py (HMAC verify)
+  webhooks/     receiver.py (POST /webhooks/ewity), signature.py (HMAC verify),
+                telegram.py (POST /webhooks/telegram — onboarding deep-link capture)
   events/       catalog.py (event_type constants), normalizer.py (raw -> internal),
                 messages.py (event -> human text)
   rules/        engine.py (condition matching), repository.py (DB access)
@@ -50,6 +51,7 @@ cp .env.example .env           # fill in DATABASE_URL, REDIS_URL, secrets
 psql "$DATABASE_URL" -f app/db/migrations/0001_init.sql
 psql "$DATABASE_URL" -f app/db/migrations/0002_poll_state.sql
 psql "$DATABASE_URL" -f app/db/migrations/0003_install_store_id.sql
+psql "$DATABASE_URL" -f app/db/migrations/0004_telegram_link_token.sql
 
 uvicorn app.main:app --reload   # webhook receiver + App UI, port 8000
 python -m app.dispatcher.worker # separate process: send-queue consumer
@@ -60,6 +62,18 @@ python -m app.reporting.run     # separate process: sale.daily_summary (once dai
 Requires Python 3.11 or 3.12 — `pydantic-core`/`asyncpg` don't yet ship
 prebuilt wheels for 3.14 and there's no MSVC toolchain here to build them
 from source. Use `py -3.11 -m venv .venv` if your default `python` is newer.
+
+### One-time setup (manual, not code)
+
+- **Ewity Developer Portal** — register your deployed URL as both the
+  webhook endpoint and the App UI URL (Section 3, 9.4).
+- **Telegram webhook** — after deploying, tell Telegram where to send
+  updates for the onboarding deep-link flow:
+  ```
+  curl "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook" \
+    -d "url=https://<your-deployed-host>/webhooks/telegram" \
+    -d "secret_token=$TELEGRAM_WEBHOOK_SECRET"
+  ```
 
 ## Status
 
