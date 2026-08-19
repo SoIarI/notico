@@ -5,6 +5,16 @@ for the full architecture/product doc. This is the Phase 0 skeleton per
 that doc's Section 8 roadmap: webhook receiver → normalizer → rules engine
 → queue → dispatcher → Telegram adapter, with a stub billing provider.
 
+Repo: https://github.com/SoIarI/notico
+
+**Placeholder public URL:** https://soiari.github.io/notico/ — a static
+GitHub Pages page, *not* the actual webhook/App UI endpoint. It exists
+only so there's some public HTTPS URL to type into the Ewity Developer
+Portal's URL fields during development. It cannot verify signatures,
+process webhook deliveries, or serve the App UI — those all require the
+real FastAPI service (`app/main.py`) running somewhere with a database and
+Redis. Swap this for the real deployment URL once one exists.
+
 ## Layout
 
 ```
@@ -39,6 +49,7 @@ cp .env.example .env           # fill in DATABASE_URL, REDIS_URL, secrets
 # apply migrations (psql, or however you manage Supabase migrations)
 psql "$DATABASE_URL" -f app/db/migrations/0001_init.sql
 psql "$DATABASE_URL" -f app/db/migrations/0002_poll_state.sql
+psql "$DATABASE_URL" -f app/db/migrations/0003_install_store_id.sql
 
 uvicorn app.main:app --reload   # webhook receiver + App UI, port 8000
 python -m app.dispatcher.worker # separate process: send-queue consumer

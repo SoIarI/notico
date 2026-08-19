@@ -104,3 +104,9 @@ scaffolding Phase 0.
 - [ ] Developer Portal webhook subscription registration itself (which raw
       events Notico's endpoint is subscribed to) is a portal config step,
       not code — needs doing once a public URL exists to register.
+- [ ] **Real backend deployment.** https://soiari.github.io/notico/ is a
+      static placeholder (GitHub Pages) — it exists only so there's a
+      public HTTPS URL to type into the Developer Portal during
+      development. It cannot actually receive webhooks or serve the App
+      UI. The real FastAPI service still needs real hosting + a real
+      Postgres/Redis before anything is functionally live.
