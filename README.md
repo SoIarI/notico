@@ -1,0 +1,48 @@
+# Notico
+
+Multi-tenant notification addon for Ewity POS. See `notico-architecture (1).md`
+for the full architecture/product doc. This is the Phase 0 skeleton per
+that doc's Section 8 roadmap: webhook receiver → normalizer → rules engine
+→ queue → dispatcher → Telegram adapter, with a stub billing provider.
+
+## Layout
+
+```
+app/
+  webhooks/     receiver.py (POST /webhooks/ewity), signature.py (HMAC verify)
+  events/       catalog.py (event_type constants), normalizer.py (raw -> internal),
+                messages.py (event -> human text)
+  rules/        engine.py (condition matching), repository.py (DB access)
+  queue/        client.py (Redis send-queue wrapper)
+  dispatcher/   worker.py (standalone process: queue -> adapter -> notification_log)
+  channels/     base.py (NotificationAdapter ABC), telegram.py
+  billing/      base.py (BillingProvider ABC), stub.py (StubBillingProvider)
+  merchants/    repository.py (provisioning on app.installed/uninstalled)
+  recipients/   repository.py
+  polling/      stock_poller.py (stock.low/out — the only events with no webhook)
+  app_ui/       routes.py + auth.py (Ewity App UI endpoint, Section 9)
+  db/           client.py (asyncpg pool), migrations/ (schema, Section 5)
+  main.py       FastAPI app (webhook receiver + App UI)
+```
+
+## Running locally
+
+```
+python -m venv .venv
+.venv/Scripts/activate        # .venv\Scripts\Activate.ps1 on PowerShell
+pip install -r requirements.txt
+cp .env.example .env           # fill in DATABASE_URL, REDIS_URL, secrets
+
+# apply migrations (psql, or however you manage Supabase migrations)
+psql "$DATABASE_URL" -f app/db/migrations/0001_init.sql
+psql "$DATABASE_URL" -f app/db/migrations/0002_poll_state.sql
+
+uvicorn app.main:app --reload   # webhook receiver + App UI, port 8000
+python -m app.dispatcher.worker # separate process: send-queue consumer
+```
+
+## Status
+
+Phase 0 skeleton — control flow and DB schema are in place, but several
+integration details depend on Ewity's real API docs and are marked with
+TODOs. See `TODO.md` before treating this as demo-ready.
