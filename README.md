@@ -39,7 +39,12 @@ psql "$DATABASE_URL" -f app/db/migrations/0002_poll_state.sql
 
 uvicorn app.main:app --reload   # webhook receiver + App UI, port 8000
 python -m app.dispatcher.worker # separate process: send-queue consumer
+python -m app.polling.run       # separate process: stock.low/out poller (5 min interval)
 ```
+
+Requires Python 3.11 or 3.12 — `pydantic-core`/`asyncpg` don't yet ship
+prebuilt wheels for 3.14 and there's no MSVC toolchain here to build them
+from source. Use `py -3.11 -m venv .venv` if your default `python` is newer.
 
 ## Status
 

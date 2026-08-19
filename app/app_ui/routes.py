@@ -1,10 +1,7 @@
 """App UI endpoint (Section 9) — the surface Ewity calls to render Notico's
 config UI natively inside the app-details window. One route, two verbs.
-
-The exact native-component JSON schema (HeaderView/Table/Form/DetailCard/
-Banner field shapes) isn't in the architecture doc — the tab bodies below
-are placeholders shaped from Section 9.2's prose description. TODO: fill
-in real component payloads against Ewity's App UI schema docs.
+Component schema and action envelope confirmed against
+https://ewity-api.readme.io/docs/app-ui.
 """
 
 from fastapi import APIRouter, Header, HTTPException, Request
@@ -37,7 +34,8 @@ async def get_app_ui(
     x_ewity_context: str = Header(default=""),
 ):
     context = await _authenticate(request, x_ewity_signature, x_ewity_context)
-    ewity_merchant_id = context["company"]["id"]
+    # context.company.id is a JWT-claim int; merchants.ewity_merchant_id is text.
+    ewity_merchant_id = str(context["company"]["id"])
 
     pool = await get_pool()
     async with pool.acquire() as conn:
@@ -49,15 +47,17 @@ async def get_app_ui(
         raise HTTPException(status_code=404, detail="merchant not provisioned")
 
     if tab == "overview":
-        return _overview_tab(merchant)
-    if tab == "rules":
-        return await _rules_tab(pool, merchant)
-    if tab == "recipients":
-        return await _recipients_tab(pool, merchant)
-    if tab == "billing":
-        return _billing_tab(merchant)
+        components = _overview_tab(merchant)
+    elif tab == "rules":
+        components = await _rules_tab(pool, merchant)
+    elif tab == "recipients":
+        components = await _recipients_tab(pool, merchant)
+    elif tab == "billing":
+        components = _billing_tab(merchant)
+    else:
+        raise HTTPException(status_code=404, detail=f"unknown tab: {tab}")
 
-    raise HTTPException(status_code=404, detail=f"unknown tab: {tab}")
+    return {"version": 1, "components": components}
 
 
 @router.post("/app_ui")
@@ -67,36 +67,72 @@ async def post_app_ui(
     x_ewity_context: str = Header(default=""),
 ):
     await _authenticate(request, x_ewity_signature, x_ewity_context)
-    # TODO: dispatch on the action payload (row_action / form submit) once
-    # the real action envelope shape is confirmed. Placeholder ack for now.
-    return {"status": "not_implemented"}
+    action = await request.json()
+    action_id = action.get("action_id")
+
+    # TODO: real handlers per action_id (rule_edit, recipient_add, etc.)
+    # once the rules/recipients Form field layouts are designed. Ack with a
+    # toast so the UI doesn't hang, rather than silently no-opping.
+    return {"toast": {"tone": "warning", "message": f"'{action_id}' isn't wired up yet"}}
 
 
-def _overview_tab(merchant) -> dict:
-    return {
-        "component": "HeaderView",
-        "plan": merchant["plan"],
-        # TODO: usage stats (messages sent this period, days left),
-        # Banner for setup warnings (e.g. WhatsApp not verified).
-    }
+def _overview_tab(merchant) -> list[dict]:
+    return [
+        {
+            "type": "HeaderView",
+            "title": "Notico",
+            "subtitle": "Business notifications",
+            "stats": [{"label": "Plan", "value": merchant["plan"].capitalize()}],
+            # TODO: messages-sent-this-period stat once notification_log
+            # aggregation is built; Banner for setup warnings (e.g.
+            # WhatsApp not verified).
+        }
+    ]
 
 
-async def _rules_tab(pool, merchant) -> dict:
+async def _rules_tab(pool, merchant) -> list[dict]:
     async with pool.acquire() as conn:
         rows = await rules_repo.list_by_merchant(conn, merchant["id"])
-    return {"component": "Table", "rows": rows}
+    return [
+        {
+            "type": "Table",
+            "title": "Notification rules",
+            "columns": [
+                {"key": "event_type", "label": "Event"},
+                {"key": "enabled", "label": "Enabled"},
+            ],
+            "rows": [{"event_type": r["event_type"], "enabled": "Yes" if r["enabled"] else "No"} for r in rows],
+            "empty_text": "No rules configured yet",
+            "row_action": {"type": "app_action", "action_id": "rule_edit"},
+        }
+    ]
 
 
-async def _recipients_tab(pool, merchant) -> dict:
+async def _recipients_tab(pool, merchant) -> list[dict]:
     async with pool.acquire() as conn:
         recipients = await recipients_repo.list_by_merchant(conn, merchant["id"])
-    return {"component": "Table", "rows": [r.__dict__ for r in recipients]}
+    return [
+        {
+            "type": "Table",
+            "title": "Recipients",
+            "columns": [
+                {"key": "name", "label": "Name"},
+                {"key": "role", "label": "Role"},
+            ],
+            "rows": [{"name": r.name, "role": r.role} for r in recipients],
+            "empty_text": "No recipients added yet",
+            "row_action": {"type": "app_action", "action_id": "recipient_edit"},
+        }
+    ]
 
 
-def _billing_tab(merchant) -> dict:
-    return {
-        "component": "DetailCard",
-        "plan": merchant["plan"],
-        # Absent/disabled under StubBillingProvider (Section 9.2).
-        "open_url": None,
-    }
+def _billing_tab(merchant) -> list[dict]:
+    return [
+        {
+            "type": "DetailCard",
+            "title": "Billing",
+            "columns": 2,
+            "items": [{"label": "Plan", "value": merchant["plan"].capitalize()}],
+            # open_url intentionally absent under StubBillingProvider (Section 9.2).
+        }
+    ]

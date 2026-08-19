@@ -16,12 +16,15 @@ async def normalize(
     raw_event: str,
     envelope_data: dict[str, Any],
     fetch_session_detail: "SessionDetailFetcher",
+    install_store_id: str,
 ) -> list[NormalizedEvent]:
     """raw Ewity envelope.event + envelope.data -> zero or more internal events.
 
     A single raw event can fan out into more than one internal event type
-    (register_session.closed -> shift.closed AND, if beyond tolerance,
-    cash.discrepancy) — see Section 4.
+    (register_session.closed -> shift.closed AND, if a cash summary is
+    present, cash.discrepancy) — see Section 4. Field names below are
+    confirmed against the real webhook payload examples (bill.total,
+    bill.id, register_session.id — no bill.currency field exists).
     """
     if raw_event == "bill.created":
         bill = envelope_data["bill"]
@@ -39,20 +42,24 @@ async def normalize(
         session = envelope_data["register_session"]
         events = [NormalizedEvent(catalog.SHIFT_CLOSED, {"session_id": session["id"]})]
 
-        detail = await fetch_session_detail(session["id"])
-        expected = detail["expected_cash"]
-        counted = detail["counted_cash"]
-        events.append(
-            NormalizedEvent(
-                catalog.CASH_DISCREPANCY,
-                {
-                    "session_id": session["id"],
-                    "expected_cash": expected,
-                    "counted_cash": counted,
-                    "discrepancy": counted - expected,
-                },
-            )
+        detail = await fetch_session_detail(session["id"], install_store_id)
+        cash_summary = next(
+            (s for s in detail.get("summaries", []) if s.get("payment_type") == "cash"), None
         )
+        if cash_summary is not None:
+            events.append(
+                NormalizedEvent(
+                    catalog.CASH_DISCREPANCY,
+                    {
+                        "session_id": session["id"],
+                        "expected_closing_amount": cash_summary["expected_closing_amount"],
+                        "closing_amount": cash_summary["closing_amount"],
+                        # abs() so a merchant's ">" threshold catches over- and
+                        # under-counts alike, regardless of sign.
+                        "discrepancy": abs(cash_summary["difference_amount"]),
+                    },
+                )
+            )
         return events
 
     return []
@@ -60,15 +67,19 @@ async def normalize(
 
 class SessionDetailFetcher:
     """Wraps the follow-up GET /locations/registers/sessions/{id} call
-    (Section 4) needed to compute cash.discrepancy. Injected so the
-    normalizer stays testable without a live Ewity API.
+    (confirmed path) needed to compute cash.discrepancy — the raw
+    register_session.closed webhook carries no cash figures, only session
+    metadata. Injected so the normalizer stays testable without a live
+    Ewity API.
     """
 
-    def __init__(self, base_url: str, client: httpx.AsyncClient):
-        self._base_url = base_url
+    def __init__(self, client: httpx.AsyncClient):
         self._client = client
 
-    async def __call__(self, session_id: str) -> dict[str, Any]:
-        resp = await self._client.get(f"{self._base_url}/locations/registers/sessions/{session_id}")
+    async def __call__(self, session_id: str, install_store_id: str) -> dict[str, Any]:
+        resp = await self._client.get(
+            f"/locations/registers/sessions/{session_id}",
+            headers={"X-Ewity-Store": install_store_id},
+        )
         resp.raise_for_status()
-        return resp.json()
+        return resp.json()["data"]

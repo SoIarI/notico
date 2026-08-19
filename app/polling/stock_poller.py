@@ -2,6 +2,11 @@
 events in the v1 catalog with no webhook equivalent. Everything else in
 Notico is webhook-driven (Section 9.5).
 
+Endpoint confirmed: GET /inventories/stocks/location/{id|all}?filter=lowStock
+(https://ewity-api.readme.io/reference/listlocationstocks) — 'all' covers
+every location accessible to the install, so no separate location-mapping
+step is needed.
+
 Run as a separate scheduled process (e.g. cron every N minutes calling
 `poll_all_merchants` once), not inside the request/response path.
 """
@@ -13,7 +18,7 @@ import asyncpg
 import httpx
 
 from app.events import catalog
-from app.events.messages import render
+from app.ewity.client import store_headers
 from app.queue.client import SendJob, push
 from app.rules.engine import match_recipients
 
@@ -24,33 +29,33 @@ RENOTIFY_COOLDOWN = timedelta(hours=24)
 
 async def poll_all_merchants(pool: asyncpg.Pool, ewity_client: httpx.AsyncClient) -> None:
     async with pool.acquire() as conn:
-        merchants = await conn.fetch("select id, ewity_merchant_id from merchants where active = true")
+        merchants = await conn.fetch(
+            "select id, install_store_id from merchants where active = true and install_store_id is not null"
+        )
 
     for merchant in merchants:
         try:
-            await _poll_merchant(pool, ewity_client, merchant["id"], merchant["ewity_merchant_id"])
+            await _poll_merchant(pool, ewity_client, merchant["id"], merchant["install_store_id"])
         except Exception:
             log.exception("stock poll failed for merchant=%s", merchant["id"])
 
 
-async def _poll_merchant(pool: asyncpg.Pool, ewity_client: httpx.AsyncClient, merchant_id, ewity_merchant_id) -> None:
-    # TODO: resolve the merchant's location id(s) — Notico only has
-    # ewity_merchant_id today; confirm how locations map to that against
-    # Ewity's API docs before wiring this up for real.
+async def _poll_merchant(pool: asyncpg.Pool, ewity_client: httpx.AsyncClient, merchant_id, install_store_id: str) -> None:
     resp = await ewity_client.get(
-        "/stocks/location/{location_id}",  # placeholder path
-        params={"filter": "lowStock"},
-        headers={"X-Ewity-Merchant-Id": ewity_merchant_id},
+        "/inventories/stocks/location/all",
+        params={"filter": "lowStock", "no_paginate": 1},
+        headers=store_headers(install_store_id),
     )
     resp.raise_for_status()
     items = resp.json().get("data", [])
 
     async with pool.acquire() as conn:
         for item in items:
-            product_id = item["product_id"]
-            quantity = item["quantity"]
+            variant = item["variant"]
+            product_id = str(variant["product_id"])
+            quantity = item["count"]
             event_type = catalog.STOCK_OUT if quantity == 0 else catalog.STOCK_LOW
-            payload = {"product_id": product_id, "product_name": item["product_name"], "quantity": quantity}
+            payload = {"product_id": product_id, "product_name": variant["product_name"], "quantity": quantity}
 
             if not await _should_notify(conn, merchant_id, product_id, event_type):
                 continue

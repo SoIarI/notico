@@ -1,10 +1,10 @@
-import httpx
 from fastapi import APIRouter, Header, HTTPException, Request
 
 from app.config import settings
 from app.db.client import get_pool
 from app.events.catalog import SUBSCRIBED_RAW_EVENTS
 from app.events.normalizer import SessionDetailFetcher, normalize
+from app.ewity.client import make_client
 from app.merchants import repository as merchants_repo
 from app.queue.client import SendJob, push
 from app.rules.engine import match_recipients
@@ -12,8 +12,8 @@ from app.webhooks.signature import InvalidSignature, verify_signature
 
 router = APIRouter()
 
-_http_client = httpx.AsyncClient(base_url=settings.ewity_api_base_url, timeout=10.0)
-_session_detail_fetcher = SessionDetailFetcher(settings.ewity_api_base_url, _http_client)
+_http_client = make_client()
+_session_detail_fetcher = SessionDetailFetcher(_http_client)
 
 
 @router.post("/webhooks/ewity")
@@ -42,7 +42,11 @@ async def receive_webhook(
 
     pool = await get_pool()
     async with pool.acquire() as conn:
-        ewity_merchant_id = envelope["company"]["id"]
+        # envelope.company.id is a JSON int (confirmed in docs examples);
+        # merchants.ewity_merchant_id is text, so normalize to str here —
+        # asyncpg is strict about Python type <-> PG column type.
+        ewity_merchant_id = str(envelope["company"]["id"])
+        install_store_id = envelope["install"]["store_id"]
 
         inserted = await conn.fetchval(
             """
@@ -58,7 +62,9 @@ async def receive_webhook(
             return {"status": "duplicate"}  # already processed this delivery
 
         if raw_event == "app.installed":
-            await merchants_repo.provision(conn, ewity_merchant_id, envelope.get("company", {}).get("name"))
+            await merchants_repo.provision(
+                conn, ewity_merchant_id, install_store_id, envelope.get("company", {}).get("name")
+            )
             await conn.execute(
                 "update webhook_events set processed = true, merchant_id = "
                 "(select id from merchants where ewity_merchant_id = $1) where ewity_delivery_id = $2",
@@ -86,7 +92,9 @@ async def receive_webhook(
             "update webhook_events set merchant_id = $1 where ewity_delivery_id = $2", merchant.id, delivery_id
         )
 
-        normalized_events = await normalize(raw_event, envelope["data"], _session_detail_fetcher)
+        normalized_events = await normalize(
+            raw_event, envelope["data"], _session_detail_fetcher, merchant.install_store_id
+        )
 
         for event in normalized_events:
             matches = await match_recipients(conn, merchant.id, event.event_type, event.payload)

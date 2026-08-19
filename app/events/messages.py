@@ -9,7 +9,7 @@ _TEMPLATES = {
     catalog.STOCK_OUT: "Stock out: {product_name}",
     catalog.STOCK_EXPIRING_SOON: "Stock expiring soon: {product_name} on {expiry_date}",
     catalog.SHIFT_CLOSED: "Shift closed (session {session_id})",
-    catalog.CASH_DISCREPANCY: "Cash discrepancy on session {session_id}: expected {expected_cash}, counted {counted_cash}",
+    catalog.CASH_DISCREPANCY: "Cash discrepancy on session {session_id}: expected {expected_closing_amount}, counted {closing_amount}",
     catalog.REFUND_ISSUED: "Refund issued: {total}",
     catalog.DISCOUNT_LARGE: "Large discount applied: {total}",
     catalog.POS_OFFLINE: "POS appears offline",
