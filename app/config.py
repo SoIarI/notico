@@ -24,5 +24,17 @@ class Settings(BaseSettings):
     # when merchants outside the Maldives are supported.
     daily_summary_hour_utc: int = 16  # ~21:00 Maldives time (UTC+5)
 
+    # WhatsApp (Phase 1, Section 6) — Meta Cloud API, direct integration.
+    # Optional: unset until a business number is verified and templates are
+    # approved; the adapter reports "not configured" rather than the app
+    # failing to boot.
+    whatsapp_phone_number_id: str | None = None
+    whatsapp_access_token: str | None = None
+
+    # Viber (Phase 2, Section 6) — requires a paid partner (Infobip, D7,
+    # SMS.to); which partner is still undecided, so this is a placeholder
+    # name, not a confirmed field.
+    viber_partner_api_key: str | None = None
+
 
 settings = Settings()

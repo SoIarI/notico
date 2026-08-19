@@ -6,6 +6,8 @@ import httpx
 from app.billing.stub import StubBillingProvider
 from app.channels.base import NotificationAdapter, NotificationResult
 from app.channels.telegram import TelegramAdapter
+from app.channels.viber import ViberAdapter
+from app.channels.whatsapp import WhatsAppAdapter
 from app.config import settings
 from app.db.client import get_pool
 from app.events.messages import render
@@ -43,8 +45,12 @@ async def run() -> None:
 
     adapters: dict[str, NotificationAdapter] = {
         "telegram": TelegramAdapter(settings.telegram_bot_token, pool, http_client),
-        # 'whatsapp': ... (Phase 1)
-        # 'viber': ... (Phase 2)
+        # whatsapp/viber are registered but not functional yet — both
+        # report a clear "not configured" NotificationResult so a job for
+        # either channel still gets a notification_log row instead of
+        # vanishing silently. See app/channels/whatsapp.py, viber.py.
+        "whatsapp": WhatsAppAdapter(http_client),
+        "viber": ViberAdapter(http_client),
     }
 
     log.info("dispatcher started, watching queue=%s", settings.send_queue_key)

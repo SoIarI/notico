@@ -67,6 +67,19 @@ scaffolding Phase 0.
       from this UI yet, even though the data model supports them). No
       guided onboarding wizard — that was explicitly deferred (see below).
 
+## Scaffolded, not functional (by design)
+
+- [x] **WhatsApp / Viber adapters** — `app/channels/whatsapp.py`,
+      `app/channels/viber.py` implement `NotificationAdapter` and are
+      registered in the dispatcher's adapter map, so a merchant *can*
+      select these channels in the rule form today. Both currently return
+      `NotificationResult(success=False, error="... not configured yet")`
+      — no Meta Business number/templates for WhatsApp, no partner chosen
+      for Viber — so sends land in `notification_log` as a clear failure
+      rather than vanishing silently. Turning either on later is a
+      one-file change (implement `send()`); nothing in the dispatcher or
+      App UI needs to move.
+
 ## Still open
 
 - [ ] **`stock.expiring_soon`** — endpoints exist (`listvariantbatches`,
