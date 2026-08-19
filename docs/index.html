@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Notico</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=DM+Sans:wght@400;500;700&display=swap');
+
+  :root {
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #0D0D0D;
+    color: #EDEDED;
+    font-family: 'DM Sans', sans-serif;
+    padding: 24px;
+  }
+
+  .card {
+    max-width: 560px;
+    width: 100%;
+    background: #151515;
+    border: 1px solid #262626;
+    border-radius: 22px;
+    padding: 40px;
+  }
+
+  h1 {
+    font-family: 'DM Serif Display', serif;
+    font-weight: 400;
+    font-size: 2.25rem;
+    margin: 0 0 8px;
+    color: #FFFFFF;
+  }
+
+  .tag {
+    color: #8B0000;
+    font-weight: 700;
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    margin-bottom: 20px;
+  }
+
+  p {
+    line-height: 1.6;
+    color: #B8B8B8;
+    margin: 0 0 16px;
+  }
+
+  .notice {
+    margin-top: 24px;
+    padding: 16px 18px;
+    border-radius: 14px;
+    background: rgba(139, 0, 0, 0.12);
+    border: 1px solid rgba(139, 0, 0, 0.35);
+    color: #E8B4B4;
+    font-size: 0.9rem;
+    line-height: 1.5;
+  }
+
+  code {
+    background: #1E1E1E;
+    padding: 2px 6px;
+    border-radius: 6px;
+    font-size: 0.85em;
+  }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="tag">Placeholder</div>
+    <h1>Notico</h1>
+    <p>Multi-tenant notification addon for Ewity POS. This page is a placeholder URL only, standing in wherever a public HTTPS URL is required during development (the Ewity Developer Portal's webhook / App&nbsp;UI URL fields) before a real backend is deployed.</p>
+    <div class="notice">
+      This is a static page. It does not verify signatures, does not process webhook deliveries, and does not serve the App&nbsp;UI. The actual receiver is a FastAPI service (<code>app/main.py</code>) that needs its own hosting, a Postgres database, and Redis — see the project's <code>README.md</code>.
+    </div>
+  </div>
+</body>
+</html>
