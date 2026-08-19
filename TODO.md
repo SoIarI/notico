@@ -40,31 +40,54 @@ scaffolding Phase 0.
       on sustained majority failure, missed events NOT queued, recover via
       "Re-enable" in the portal + reconcile through the Apps API.
 
+## Resolved by decision
+
+- [x] **`sale.daily_summary`** — built as a scheduled query (not accumulated
+      from `bill.created`), per `GET /sales/bills/location/all?q_type=sale&q_created_at=...`
+      (`app/reporting/daily_summary.py`, `app/reporting/run.py`). Runs once
+      daily at a fixed UTC hour (`DAILY_SUMMARY_HOUR_UTC`) — single-timezone
+      assumption (Maldives, UTC+5) since there's no per-merchant timezone
+      field; revisit if Notico ever supports merchants outside the Maldives.
+- [x] **`pos.offline`** — cut from v1. Constant kept in `app/events/catalog.py`
+      for reference only; no polling, no rule support.
+- [x] **Reconciliation job** (auto-disable recovery) — deliberately deferred.
+      No merchant has hit an auto-disable yet, and the docs' suggested
+      approach (reconstruct state from `bill.created`/`payment.*`/
+      `register_session.closed` via the Apps API) is speculative until a
+      real incident shapes its actual requirements. Revisit if/when one happens.
+- [x] **App UI rule/recipient forms** — wired up for real in
+      `app/app_ui/routes.py` (`rule_edit`/`rule_save`,
+      `recipient_add`/`recipient_edit`/`recipient_save`), backed by
+      `rules_repo.upsert_rule` and `recipients_repo.create/update`. Verified
+      end-to-end against a real (throwaway) Postgres instance — provisioning
+      idempotency, jsonb condition round-tripping, FK-safe rule replacement,
+      merchant-scoped recipient updates, and condition matching all pass.
+      Scope: one recipient + one channel per rule (native Form schema has no
+      multi-select field type, so multi-recipient rules aren't reachable
+      from this UI yet, even though the data model supports them). No
+      guided onboarding wizard — that was explicitly deferred (see below).
+
 ## Still open
 
-- [ ] **`sale.daily_summary`** — no source webhook; build from accumulated
-      `bill.created` or a scheduled query? Not implemented.
 - [ ] **`stock.expiring_soon`** — endpoints exist (`listvariantbatches`,
       `liststockbatchesinstock`) but not wired up; only poll merchants with
       batch-tracked products (Phase 1 per roadmap).
-- [ ] **Reconciliation job** — docs confirm "reconcile via the Apps API"
-      after an auto-disable/re-enable, using `bill.created` +
-      `payment.created`/`reversed` + `register_session.closed` to
-      reconstruct state (e.g. `GET /sales/bills/location/{id}?q_register_session_id=…`).
-      No implementation yet.
-- [ ] **`pos.offline`** — no native signal; cut from v1 or build a heartbeat
-      poll? Still undecided, not started.
 - [ ] Bring-your-own WhatsApp number vs. one shared Notico number — product
       decision, not yet needed until Phase 1.
 - [ ] Payment rail (BML vs. foreign Stripe entity) + metered vs. flat overage
       billing — needed before Phase 1, not v1.
-- [ ] App UI **row_action / Form submit handlers** (`rule_edit`,
-      `recipient_edit`) are stubbed — they authenticate and ack with a toast
-      but don't yet read/write `notification_rules` or `recipients`. Field
-      layouts (which condition operators, which channels) need designing.
-- [ ] No onboarding wizard yet (Section 7) — no Telegram deep-link chat_id
-      capture flow, no WhatsApp opt-in flow.
-- [ ] No tests yet.
+- [ ] **Onboarding wizard** (Section 7) — deliberately deferred by decision.
+      Rules/recipients are functional via raw Form-based CRUD, but there's
+      no guided flow and no Telegram deep-link chat_id auto-capture — a
+      recipient's `telegram_chat_id` must be entered manually for now.
+- [ ] Multi-recipient/multi-channel rules — supported by the data model
+      (`rule_recipients` is many-to-many) but not reachable from the App UI;
+      would need either a richer field type or a move to `IframeView`
+      (Section 8 Phase 3 already flags this as a possible future need).
+- [ ] No automated test suite yet — verification so far is targeted
+      (signature scheme against the docs' reference implementation, App UI
+      form generation, and DB-layer logic against a real throwaway Postgres
+      instance), not a committed pytest suite.
 - [ ] Developer Portal webhook subscription registration itself (which raw
       events Notico's endpoint is subscribed to) is a portal config step,
       not code — needs doing once a public URL exists to register.

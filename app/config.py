@@ -18,5 +18,11 @@ class Settings(BaseSettings):
 
     send_queue_key: str = "notico:send_queue"
 
+    # sale.daily_summary trigger time. Notico is Maldives-only for now
+    # (Section 2.1), so a single fixed UTC hour stands in for "merchant's
+    # local end of day" — revisit with a per-merchant timezone field if/
+    # when merchants outside the Maldives are supported.
+    daily_summary_hour_utc: int = 16  # ~21:00 Maldives time (UTC+5)
+
 
 settings = Settings()

@@ -4,7 +4,7 @@ from app.events import catalog
 
 _TEMPLATES = {
     catalog.SALE_LARGE: "Large sale: {total}",
-    catalog.SALE_DAILY_SUMMARY: "Daily sales summary: {total}",
+    catalog.SALE_DAILY_SUMMARY: "Daily sales summary ({date}): {total} across {bill_count} bills",
     catalog.STOCK_LOW: "Stock low: {product_name} ({quantity} left)",
     catalog.STOCK_OUT: "Stock out: {product_name}",
     catalog.STOCK_EXPIRING_SOON: "Stock expiring soon: {product_name} on {expiry_date}",

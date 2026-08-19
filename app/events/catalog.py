@@ -13,7 +13,7 @@ SHIFT_CLOSED = "shift.closed"
 CASH_DISCREPANCY = "cash.discrepancy"
 REFUND_ISSUED = "refund.issued"
 DISCOUNT_LARGE = "discount.large"
-POS_OFFLINE = "pos.offline"
+POS_OFFLINE = "pos.offline"  # cut from v1 (decision: no native signal, not worth a heartbeat poll yet) — kept as a constant only for event_definitions/future reference
 
 # Raw Ewity webhook event names Notico subscribes to in Phase 0
 # (Section 8 — app.installed/uninstalled drive provisioning, not the rules engine).

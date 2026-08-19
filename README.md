@@ -20,7 +20,10 @@ app/
   merchants/    repository.py (provisioning on app.installed/uninstalled)
   recipients/   repository.py
   polling/      stock_poller.py (stock.low/out — the only events with no webhook)
-  app_ui/       routes.py + auth.py (Ewity App UI endpoint, Section 9)
+  reporting/    daily_summary.py (sale.daily_summary — scheduled query, not webhook-driven)
+  ewity/        client.py (outbound apps-v1 client — Bearer + X-Ewity-Store)
+  app_ui/       routes.py + auth.py (Ewity App UI endpoint, Section 9; rule/recipient
+                CRUD forms live here)
   db/           client.py (asyncpg pool), migrations/ (schema, Section 5)
   main.py       FastAPI app (webhook receiver + App UI)
 ```
@@ -40,6 +43,7 @@ psql "$DATABASE_URL" -f app/db/migrations/0002_poll_state.sql
 uvicorn app.main:app --reload   # webhook receiver + App UI, port 8000
 python -m app.dispatcher.worker # separate process: send-queue consumer
 python -m app.polling.run       # separate process: stock.low/out poller (5 min interval)
+python -m app.reporting.run     # separate process: sale.daily_summary (once daily)
 ```
 
 Requires Python 3.11 or 3.12 — `pydantic-core`/`asyncpg` don't yet ship

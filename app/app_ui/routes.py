@@ -2,6 +2,18 @@
 config UI natively inside the app-details window. One route, two verbs.
 Component schema and action envelope confirmed against
 https://ewity-api.readme.io/docs/app-ui.
+
+Rule editing is deliberately one-recipient-one-channel per event type: the
+native Form schema has no multi-select field type, so there's no clean way
+to assign several recipients/channels to one rule through this UI. Editing
+a rule replaces its assignment outright (app/rules/repository.py::upsert_rule).
+Multi-recipient rules still work at the data-model level (rule_recipients
+is many-to-many) — just not reachable from this UI yet.
+
+event_type -> action_id encodes the record being edited (e.g.
+"rule_save:sale.large", "recipient_save:<uuid>|new") instead of relying on
+an unconfirmed Form "payload" passthrough field, since only `action_id` is
+confirmed to round-trip verbatim in the docs' action envelope example.
 """
 
 from fastapi import APIRouter, Header, HTTPException, Request
@@ -9,11 +21,36 @@ from fastapi import APIRouter, Header, HTTPException, Request
 from app.app_ui.auth import decode_context
 from app.config import settings
 from app.db.client import get_pool
+from app.events import catalog
 from app.recipients import repository as recipients_repo
 from app.rules import repository as rules_repo
 from app.webhooks.signature import InvalidSignature, verify_signature
 
 router = APIRouter()
+
+# Which events expose a numeric threshold in the rule form, and which
+# payload field that threshold compares against (app/rules/engine.py).
+# Events not listed here are "any delivery" rules (Section 4) — condition
+# is always {}.
+THRESHOLD_FIELD = {
+    catalog.SALE_LARGE: "total",
+    catalog.DISCOUNT_LARGE: "total",
+    catalog.CASH_DISCREPANCY: "discrepancy",
+    catalog.STOCK_LOW: "quantity",
+    catalog.SALE_DAILY_SUMMARY: "total",
+}
+
+CHANNEL_OPTIONS = [
+    {"value": "telegram", "label": "Telegram"},
+    {"value": "whatsapp", "label": "WhatsApp"},
+    {"value": "viber", "label": "Viber"},
+]
+ROLE_OPTIONS = [
+    {"value": "owner", "label": "Owner"},
+    {"value": "manager", "label": "Manager"},
+    {"value": "inventory", "label": "Inventory"},
+    {"value": "finance", "label": "Finance"},
+]
 
 
 async def _authenticate(request: Request, x_ewity_signature: str, x_ewity_context: str) -> dict:
@@ -25,14 +62,7 @@ async def _authenticate(request: Request, x_ewity_signature: str, x_ewity_contex
     return decode_context(x_ewity_context)
 
 
-@router.get("/app_ui")
-async def get_app_ui(
-    request: Request,
-    page: str = "home",
-    tab: str = "overview",
-    x_ewity_signature: str = Header(default=""),
-    x_ewity_context: str = Header(default=""),
-):
+async def _authenticated_merchant(request: Request, x_ewity_signature: str, x_ewity_context: str):
     context = await _authenticate(request, x_ewity_signature, x_ewity_context)
     # context.company.id is a JWT-claim int; merchants.ewity_merchant_id is text.
     ewity_merchant_id = str(context["company"]["id"])
@@ -42,9 +72,20 @@ async def get_app_ui(
         merchant = await conn.fetchrow(
             "select id, plan from merchants where ewity_merchant_id = $1", ewity_merchant_id
         )
-
     if merchant is None:
         raise HTTPException(status_code=404, detail="merchant not provisioned")
+    return pool, merchant
+
+
+@router.get("/app_ui")
+async def get_app_ui(
+    request: Request,
+    page: str = "home",
+    tab: str = "overview",
+    x_ewity_signature: str = Header(default=""),
+    x_ewity_context: str = Header(default=""),
+):
+    pool, merchant = await _authenticated_merchant(request, x_ewity_signature, x_ewity_context)
 
     if tab == "overview":
         components = _overview_tab(merchant)
@@ -66,13 +107,66 @@ async def post_app_ui(
     x_ewity_signature: str = Header(default=""),
     x_ewity_context: str = Header(default=""),
 ):
-    await _authenticate(request, x_ewity_signature, x_ewity_context)
+    pool, merchant = await _authenticated_merchant(request, x_ewity_signature, x_ewity_context)
     action = await request.json()
-    action_id = action.get("action_id")
+    action_id = action.get("action_id", "")
+    base_action_id, _, arg = action_id.partition(":")
+    values = action.get("values", {})
+    payload = action.get("payload", {})
 
-    # TODO: real handlers per action_id (rule_edit, recipient_add, etc.)
-    # once the rules/recipients Form field layouts are designed. Ack with a
-    # toast so the UI doesn't hang, rather than silently no-opping.
+    async with pool.acquire() as conn:
+        if base_action_id == "rule_edit":
+            event_type = payload["event_type"]
+            recipients = await recipients_repo.list_by_merchant(conn, merchant["id"])
+            return {"ui": {"version": 1, "components": [_rule_form(event_type, payload.get("label", event_type), recipients)]}}
+
+        if base_action_id == "rule_save":
+            event_type = arg
+            enabled = str(values.get("enabled", "true")).lower() == "true"
+            recipient_id = values.get("recipient") or None
+            channel = values.get("channel") or None
+
+            condition = {}
+            if event_type in THRESHOLD_FIELD and values.get("threshold"):
+                condition = {
+                    "field": THRESHOLD_FIELD[event_type],
+                    "operator": values.get("operator", ">"),
+                    "threshold": float(values["threshold"]),
+                }
+
+            await rules_repo.upsert_rule(conn, merchant["id"], event_type, enabled, condition, recipient_id, channel)
+            return {"toast": {"tone": "success", "message": "Rule saved"}, "refresh": True, "close_modal": True}
+
+        if base_action_id == "recipient_add":
+            return {"ui": {"version": 1, "components": [_recipient_form("new")]}}
+
+        if base_action_id == "recipient_edit":
+            return {"ui": {"version": 1, "components": [_recipient_form(payload["id"])]}}
+
+        if base_action_id == "recipient_save":
+            name = values.get("name", "").strip()
+            role = values.get("role", "owner")
+            telegram_chat_id = values.get("telegram_chat_id") or None
+            whatsapp_number = values.get("whatsapp_number") or None
+            viber_id = values.get("viber_id") or None
+
+            if not name:
+                raise HTTPException(status_code=422, detail="name is required")
+
+            if arg == "new":
+                await recipients_repo.create(
+                    conn, merchant["id"], name, role, telegram_chat_id, whatsapp_number, viber_id
+                )
+            else:
+                active = str(values.get("active", "true")).lower() == "true"
+                updated = await recipients_repo.update(
+                    conn, arg, merchant["id"], name, role, telegram_chat_id, whatsapp_number, viber_id, active
+                )
+                if updated is None:
+                    raise HTTPException(status_code=404, detail="recipient not found")
+
+            return {"toast": {"tone": "success", "message": "Recipient saved"}, "refresh": True, "close_modal": True}
+
     return {"toast": {"tone": "warning", "message": f"'{action_id}' isn't wired up yet"}}
 
 
@@ -92,16 +186,30 @@ def _overview_tab(merchant) -> list[dict]:
 
 async def _rules_tab(pool, merchant) -> list[dict]:
     async with pool.acquire() as conn:
-        rows = await rules_repo.list_by_merchant(conn, merchant["id"])
+        catalog_rows = await rules_repo.list_catalog_with_rules(conn, merchant["id"])
+
+    rows = [
+        {
+            "event_type": r["event_type"],
+            "label": r["label"],
+            "enabled": "Yes" if r["enabled"] else "No",
+            "recipient_name": r["recipient_name"] or "—",
+            "channels": ", ".join(r["channels"]) if r["channels"] else "—",
+        }
+        for r in catalog_rows
+    ]
+
     return [
         {
             "type": "Table",
             "title": "Notification rules",
             "columns": [
-                {"key": "event_type", "label": "Event"},
+                {"key": "label", "label": "Event"},
                 {"key": "enabled", "label": "Enabled"},
+                {"key": "recipient_name", "label": "Notify"},
+                {"key": "channels", "label": "Channel"},
             ],
-            "rows": [{"event_type": r["event_type"], "enabled": "Yes" if r["enabled"] else "No"} for r in rows],
+            "rows": rows,
             "empty_text": "No rules configured yet",
             "row_action": {"type": "app_action", "action_id": "rule_edit"},
         }
@@ -111,18 +219,35 @@ async def _rules_tab(pool, merchant) -> list[dict]:
 async def _recipients_tab(pool, merchant) -> list[dict]:
     async with pool.acquire() as conn:
         recipients = await recipients_repo.list_by_merchant(conn, merchant["id"])
+
     return [
         {
-            "type": "Table",
+            "type": "HeaderView",
             "title": "Recipients",
+            "actions": [{"type": "app_action", "action_id": "recipient_add", "label": "Add recipient"}],
+        },
+        {
+            "type": "Table",
             "columns": [
                 {"key": "name", "label": "Name"},
                 {"key": "role", "label": "Role"},
+                {"key": "active", "label": "Active"},
             ],
-            "rows": [{"name": r.name, "role": r.role} for r in recipients],
+            "rows": [
+                {
+                    "id": str(r.id),
+                    "name": r.name,
+                    "role": r.role,
+                    "active": "Yes" if r.active else "No",
+                    "telegram_chat_id": r.telegram_chat_id,
+                    "whatsapp_number": r.whatsapp_number,
+                    "viber_id": r.viber_id,
+                }
+                for r in recipients
+            ],
             "empty_text": "No recipients added yet",
             "row_action": {"type": "app_action", "action_id": "recipient_edit"},
-        }
+        },
     ]
 
 
@@ -136,3 +261,74 @@ def _billing_tab(merchant) -> list[dict]:
             # open_url intentionally absent under StubBillingProvider (Section 9.2).
         }
     ]
+
+
+def _rule_form(event_type: str, label: str, recipients: list) -> dict:
+    fields = [
+        {
+            "key": "enabled",
+            "label": "Enabled",
+            "type": "select",
+            "required": True,
+            "options": [{"value": "true", "label": "Yes"}, {"value": "false", "label": "No"}],
+        }
+    ]
+
+    if event_type in THRESHOLD_FIELD:
+        fields += [
+            {
+                "key": "operator",
+                "label": "Condition",
+                "type": "select",
+                "required": True,
+                "options": [{"value": op, "label": op} for op in (">", ">=", "<", "<=", "==", "!=")],
+            },
+            {"key": "threshold", "label": "Threshold", "type": "number", "required": True},
+        ]
+
+    fields += [
+        {
+            "key": "recipient",
+            "label": "Notify",
+            "type": "select",
+            "required": True,
+            "options": [{"value": str(r.id), "label": r.name} for r in recipients] or [{"value": "", "label": "No recipients yet — add one first"}],
+        },
+        {"key": "channel", "label": "Channel", "type": "select", "required": True, "options": CHANNEL_OPTIONS},
+    ]
+
+    return {
+        "type": "Form",
+        "title": f"Edit rule: {label}",
+        "action_id": f"rule_save:{event_type}",
+        "submit_label": "Save",
+        "fields": fields,
+    }
+
+
+def _recipient_form(recipient_id: str) -> dict:
+    fields = [
+        {"key": "name", "label": "Name", "type": "text", "required": True},
+        {"key": "role", "label": "Role", "type": "select", "required": True, "options": ROLE_OPTIONS},
+        {"key": "telegram_chat_id", "label": "Telegram chat ID", "type": "text", "required": False},
+        {"key": "whatsapp_number", "label": "WhatsApp number", "type": "mobile", "required": False},
+        {"key": "viber_id", "label": "Viber ID", "type": "text", "required": False},
+    ]
+    if recipient_id != "new":
+        fields.append(
+            {
+                "key": "active",
+                "label": "Active",
+                "type": "select",
+                "required": True,
+                "options": [{"value": "true", "label": "Yes"}, {"value": "false", "label": "No"}],
+            }
+        )
+
+    return {
+        "type": "Form",
+        "title": "Add recipient" if recipient_id == "new" else "Edit recipient",
+        "action_id": f"recipient_save:{recipient_id}",
+        "submit_label": "Save",
+        "fields": fields,
+    }
