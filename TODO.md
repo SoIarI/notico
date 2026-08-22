@@ -152,3 +152,10 @@ consistent with earlier scope decisions):
       development. It cannot actually receive webhooks or serve the App
       UI. The real FastAPI service still needs real hosting + a real
       Postgres/Redis before anything is functionally live.
+- [ ] **Support page contact details are placeholders.**
+      `docs/support.html` (https://soiari.github.io/notico/support.html)
+      lists a placeholder support email and Telegram handle — swap for
+      real, staffed contact channels before submitting the app for
+      review.
+- [ ] Register the support page URL in the Ewity Developer Portal
+      submission when an actual review/submission pass happens.

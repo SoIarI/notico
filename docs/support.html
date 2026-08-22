@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Notico Support</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=DM+Sans:wght@400;500;700&display=swap');
+
+  :root {
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    background: #0D0D0D;
+    color: #EDEDED;
+    font-family: 'DM Sans', sans-serif;
+    padding: 24px;
+  }
+
+  .card {
+    max-width: 640px;
+    width: 100%;
+    background: #151515;
+    border: 1px solid #262626;
+    border-radius: 22px;
+    padding: 40px;
+    margin: 24px 0;
+  }
+
+  h1 {
+    font-family: 'DM Serif Display', serif;
+    font-weight: 400;
+    font-size: 2.25rem;
+    margin: 0 0 8px;
+    color: #FFFFFF;
+  }
+
+  h2 {
+    font-family: 'DM Serif Display', serif;
+    font-weight: 400;
+    font-size: 1.375rem;
+    margin: 0 0 16px;
+    color: #FFFFFF;
+  }
+
+  .tag {
+    color: #8B0000;
+    font-weight: 700;
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    margin-bottom: 20px;
+  }
+
+  p {
+    line-height: 1.6;
+    color: #B8B8B8;
+    margin: 0 0 16px;
+  }
+
+  .notice {
+    margin-top: 8px;
+    padding: 16px 18px;
+    border-radius: 14px;
+    background: rgba(139, 0, 0, 0.12);
+    border: 1px solid rgba(139, 0, 0, 0.35);
+    color: #E8B4B4;
+    font-size: 0.9rem;
+    line-height: 1.5;
+  }
+
+  .contact-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-bottom: 8px;
+  }
+
+  .contact-row {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    font-size: 0.95rem;
+  }
+
+  .contact-label {
+    color: #8B8B8B;
+    min-width: 90px;
+    flex-shrink: 0;
+  }
+
+  .contact-value {
+    color: #EDEDED;
+    font-weight: 500;
+  }
+
+  .faq-item {
+    padding: 18px 0;
+    border-top: 1px solid #262626;
+  }
+
+  .faq-item:first-of-type {
+    border-top: none;
+    padding-top: 0;
+  }
+
+  .faq-q {
+    color: #FFFFFF;
+    font-weight: 700;
+    margin: 0 0 6px;
+  }
+
+  .faq-a {
+    color: #B8B8B8;
+    line-height: 1.6;
+    margin: 0;
+  }
+
+  code {
+    background: #1E1E1E;
+    padding: 2px 6px;
+    border-radius: 6px;
+    font-size: 0.85em;
+  }
+
+  a {
+    color: #E8B4B4;
+  }
+
+  .back-link {
+    display: inline-block;
+    margin-top: 4px;
+    font-size: 0.9rem;
+  }
+</style>
+</head>
+<body>
+  <div style="width:100%; max-width:640px;">
+    <div class="card">
+      <div class="tag">Support</div>
+      <h1>Notico Support</h1>
+      <p>Notico is the notification add-on for your Ewity POS store — this page covers how to get help and answers to the most common questions.</p>
+
+      <h2 style="margin-top:24px;">Contact us</h2>
+      <div class="contact-list">
+        <div class="contact-row">
+          <span class="contact-label">Email</span>
+          <span class="contact-value">support@notico.app</span>
+        </div>
+        <div class="contact-row">
+          <span class="contact-label">Telegram</span>
+          <span class="contact-value">@NoticoSupportBot</span>
+        </div>
+      </div>
+      <div class="notice">
+        These are placeholder contact details — Notico's support inbox and Telegram bot aren't staffed yet. Real channels will replace these before this app is submitted for review in the Ewity Developer Portal.
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Frequently asked questions</h2>
+
+      <div class="faq-item">
+        <p class="faq-q">I linked Telegram but I'm not getting notifications.</p>
+        <p class="faq-a">Open the <strong>Get Started</strong> tab and re-send the Telegram link — each link is single-use, so if you clicked an old link or shared it, it won't work a second time. Also check that the rule you expect to fire is enabled and its condition matches what actually happened (e.g. a cash discrepancy threshold).</p>
+      </div>
+
+      <div class="faq-item">
+        <p class="faq-q">A rule isn't firing when I expect it to.</p>
+        <p class="faq-a">Check the rule's condition and threshold in the <strong>Rules</strong> tab, and confirm it's turned on. Some events (like cash discrepancy) are only evaluated after a register session closes, not in real time.</p>
+      </div>
+
+      <div class="faq-item">
+        <p class="faq-q">How do I add or edit recipients and rules?</p>
+        <p class="faq-a">Use the <strong>Recipients</strong> tab to add people or channels, and the <strong>Rules</strong> tab to define what triggers a notification and who it goes to.</p>
+      </div>
+
+      <div class="faq-item">
+        <p class="faq-q">Which events does Notico support today?</p>
+        <p class="faq-a">Sales, register closes (including cash discrepancy), refunds, low stock, and a daily sales summary. WhatsApp and Viber are visible as channel options but aren't functional yet — only Telegram delivers notifications today.</p>
+      </div>
+
+      <div class="faq-item">
+        <p class="faq-q">What happens to my data if I uninstall Notico?</p>
+        <p class="faq-a">Your rules and recipients are retained, not deleted, when you uninstall — this lets you reinstall later without reconfiguring. Contact us if you'd like your data deleted instead.</p>
+      </div>
+
+      <a class="back-link" href="index.html">&larr; Back to Notico</a>
+    </div>
+  </div>
+</body>
+</html>
